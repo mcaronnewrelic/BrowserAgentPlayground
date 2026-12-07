@@ -108,8 +108,20 @@
            "SINCE 1 day ago";
   }
 
+  // LCP counts only the part of an element that is on screen. The banners above the hero push it down, so in a
+  // short window (Playwright's default is 1280 x 720) the hero starts near the fold, can't beat the page's text,
+  // and a slow hero goes unseen. rect is the hero's top and bottom in page coordinates (scroll position 0).
+  var MIN_HERO_PX = 80; // about the least that beats the heading's paint at 1280 px wide
+  function visibleHeight(rect, viewportHeight) {
+    return Math.max(0, Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0));
+  }
+  function heroHiddenByWindow(lcpMode, rect, viewportHeight) {
+    return lcpMode === 'poor' && visibleHeight(rect, viewportHeight) < MIN_HERO_PX;
+  }
+
   root.VitalsDemo = {
     THRESHOLDS: THRESHOLDS, rate: rate,
+    MIN_HERO_PX: MIN_HERO_PX, visibleHeight: visibleHeight, heroHiddenByWindow: heroHiddenByWindow,
     computeCLS: computeCLS, computeINP: computeINP, parseModes: parseModes, buildModeQuery: buildModeQuery,
     formatValue: formatValue, busyWait: busyWait, buildMineNrql: buildMineNrql, buildCompareNrql: buildCompareNrql
   };
@@ -192,6 +204,12 @@
   .hero-band .lede { margin: 20px 0 0; max-width: 40ch; font-size: clamp(17px, 1.6vw, 21px); line-height: 1.35; letter-spacing: -0.3px; color: var(--sand); }
   .hero-band .lcp-chip { position: absolute; right: 24px; bottom: 20px; z-index: 2; }
   .hero-band .loading { position: absolute; right: 24px; top: 20px; z-index: 2; font: 500 12px/1.3 var(--mono); color: var(--gray); }
+  /* Fixed, so showing it never moves anything (it would count as a layout shift). */
+  .window-note { position: fixed; left: 16px; bottom: 16px; z-index: 40; max-width: 380px; display: flex; gap: 12px; align-items: flex-start; background: var(--black); color: var(--white); border-left: 4px solid var(--ember-1); border-radius: 10px; padding: 10px 12px; font: 500 13px/1.4 var(--mono); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+  .window-note[hidden] { display: none; }
+  /* Clicks go through the note to whatever is underneath, except on its own close button. */
+  .window-note { pointer-events: none; }
+  .window-note button { pointer-events: auto; background: none; border: 0; color: var(--sand); font: inherit; cursor: pointer; padding: 0 2px; }
 
   /* ---------- Buttons ---------- */
   .btn { transition: background .15s ease; }
@@ -345,8 +363,20 @@
 /* Load the hero right away (good) or after 4.5 s, like a client-rendered hero (poor). */
 (function () {
   var img = document.getElementById('heroImg');
+  var dismissed = false;
+  // In poor mode, say so when the window is too short for the hero to be on screen (see heroHiddenByWindow).
+  var checkWindow = function () {
+    var note = document.getElementById('windowNote');
+    if (!note) return;
+    var r = img.getBoundingClientRect();
+    var rect = { top: r.top + window.pageYOffset, bottom: r.bottom + window.pageYOffset };
+    note.hidden = dismissed || !window.VitalsDemo.heroHiddenByWindow(window.__modes.lcp, rect, window.innerHeight);
+  };
+  window.addEventListener('load', checkWindow);
+  window.addEventListener('resize', checkWindow);
+  document.addEventListener('click', function (e) { if (e.target && e.target.id === 'windowNoteClose') { dismissed = true; checkWindow(); } });
   var show = function () {
-    img.onload = function () { document.getElementById('heroShimmer').remove(); document.getElementById('heroLoading').remove(); document.getElementById('lcpChip').hidden = false; };
+    img.onload = function () { document.getElementById('heroShimmer').remove(); document.getElementById('heroLoading').remove(); document.getElementById('lcpChip').hidden = false; checkWindow(); };
     img.src = 'images/vitals-hero.jpg';
   };
   if (window.__modes.lcp === 'good') { img.setAttribute('fetchpriority', 'high'); show(); }
@@ -411,6 +441,7 @@
       fetchpriority=<span class="s">"high"</span>&gt;
 &lt;<span class="k">img</span> src=<span class="s">"hero.jpg"</span> width=<span class="s">"2400"</span> height=<span class="s">"1000"</span>&gt;</pre>
           <p><b>Tip:</b> LCP stops updating at your first click, so let the hero load first.</p>
+          <p><b>Window size:</b> Chrome counts only the part of the hero that is on screen, and the banners above it push it down. In a window much shorter than about 800 px the hero is below the fold and a slow hero can go unseen. If a note appears at the bottom left, make the window taller.</p>
         </article>
 
         <article class="card" id="lab-cls" aria-labelledby="clsTitle">
@@ -727,5 +758,9 @@ recalculateTotals()</pre>
   renderLcpFacts();
 })();
 </script>
+<div class="window-note" id="windowNote" role="status" hidden>
+  <span>Your window is short, so most of the hero image is below the fold. Chrome counts only what is on screen, so a slow hero may not show up as your LCP. Make the window taller (about 900 px) and reload.</span>
+  <button type="button" id="windowNoteClose" aria-label="Dismiss this note">&times;</button>
+</div>
 </body>
 </html>

@@ -214,6 +214,20 @@ test('vitals: modes default to poor, and the code from the URL is cleaned', () =
   assert.strictEqual(buildModeQuery({ lcp: 'good', cls: 'poor', code: CODE }), '?lcp=good&cls=poor&code=' + CODE);
 });
 
+test('vitals: the window note shows only in poor LCP mode, when too little of the hero is on screen', () => {
+  const { visibleHeight, heroHiddenByWindow, MIN_HERO_PX } = L['vitals.html'];
+  const hero = (top) => ({ top, bottom: top + 346 }); // the hero is 346 px tall, in page coordinates
+  assert.strictEqual(visibleHeight(hero(714), 720), 6, 'a 1280 x 720 window (Playwright default) shows 6 px');
+  assert.strictEqual(visibleHeight(hero(714), 900), 186);
+  assert.strictEqual(visibleHeight(hero(200), 720), 346, 'fully on screen');
+  assert.strictEqual(visibleHeight(hero(900), 720), 0, 'entirely below the fold');
+  assert.strictEqual(heroHiddenByWindow('poor', hero(714), 720), true);
+  assert.strictEqual(heroHiddenByWindow('poor', hero(714), 900), false);
+  assert.strictEqual(heroHiddenByWindow('good', hero(714), 720), false, 'good mode does not depend on the hero');
+  assert.strictEqual(heroHiddenByWindow('poor', hero(714), 714 + MIN_HERO_PX), false, 'exactly the minimum is enough');
+  assert.strictEqual(heroHiddenByWindow('poor', hero(714), 714 + MIN_HERO_PX - 1), true);
+});
+
 // ---- Frustration, Measures, WebSockets, Install ----
 
 test('frustration: the rage window counts only recent clicks', () => {
