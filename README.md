@@ -27,6 +27,7 @@ This gets your own copy of the site on GitHub Pages, reporting to your own New R
 
 5. **Deploy.** Open the **Actions** tab, choose **Deploy site to Pages**, and click **Run workflow**. A change to a file under `.github/` doesn't start a deploy by itself. When it finishes, open `https://<your-github-user>.github.io/<repository-name>/`.
 6. **Check it.** Open `/nr-config.js` on your site and confirm it shows your values, then browse a few pages. Data takes a minute or so to appear in New Relic. The Install page explains why.
+7. **Send some traffic (optional).** New Relic needs page views before it can show anything. Open the **Actions** tab, choose **Generate traffic**, and click **Run workflow** (the defaults send 20 healthy visits). After that, every Pages deploy sends a small burst of visitors by itself. Set the `TRAFFIC_AFTER_DEPLOY` repository variable to `poor` to make those visits look like a bad deploy, or `off` to stop them. See [traffic/README.md](traffic/README.md#traffic-for-your-fork-github-actions).
 
 These are variables, not secrets, because the browser agent's values are in every page's source. Never put an API key in them. If a variable is missing, the deploy fails with an error that names it, so your site never reports to someone else's account by accident. The deploy writes `nr-config.js` for the published site. The copy in the repository is unchanged and is only used when you preview the pages locally.
 
@@ -92,10 +93,10 @@ There's also a standalone **bonus exercise**, `noisy-neighbor.html`, that isn't 
 | [`backend/`](backend/README.md) | The Node server: serves the pages, the tracing API and the `/ws` WebSocket, with the APM agent. Also all the tests. |
 | `Dockerfile`, `compose.yaml` | The server's image, and the three containers browser.nru.to runs |
 | [`docs/`](docs/) | Dashboards and New Relic setup, running the server in Docker, and deploying browser.nru.to. None of it is needed for GitHub Pages. |
-| [`traffic/`](traffic/README.md) | Simulated visitors in real browsers |
+| [`traffic/`](traffic/README.md) | Simulated visitors in real browsers: a server that runs forever, and short bursts for a fork |
 | [`newrelic/`](newrelic/README.md) | Scripts that create the dashboards, synthetic checks, alerts, service levels and workload in New Relic |
 | [`account-cleanup/`](account-cleanup/README.md) | Not part of the site: deletes what the shared demo@ login leaves behind in the enablement accounts. Self-contained, to move to its own repository. |
-| `.github/` | Workflows for the Pages deploy, tests, change tracking, New Relic setup and account cleanup |
+| `.github/` | Workflows for the Pages deploy, generating traffic, tests, change tracking, New Relic setup and account cleanup |
 
 ## Run it locally
 

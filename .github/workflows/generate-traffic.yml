@@ -1,0 +1,131 @@
+# Sends a short burst of simulated visitors to your GitHub Pages site, so New Relic has page views to
+# compare before and after a deploy. The script is traffic/deploy-traffic.js (see traffic/README.md).
+#
+#  1. After each Pages deploy: a small burst of visits, using the mode in the TRAFFIC_AFTER_DEPLOY
+#     repository variable. good (the default) is healthy traffic, poor simulates a bad deploy, off turns it off.
+#  2. By hand: "Run workflow" on the Actions tab, with a mode and a number of visits. Run it with good
+#     before you deploy a change, to give New Relic a baseline to compare with.
+#
+# No secrets are needed: the site is public. Visitors use session codes starting SIM-, so queries can
+# leave them out (WHERE demoCode NOT LIKE 'SIM-%').
+name: Generate traffic
+
+on:
+  workflow_run:
+    workflows: ["Deploy site to Pages"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "good = healthy Web Vitals, poor = what a bad deploy looks like"
+        type: choice
+        options: [good, poor]
+        default: good
+      visits:
+        description: How many visits to send (1 to 100)
+        type: string
+        default: "20"
+      site_url:
+        description: Site to visit. Leave empty for this repository's GitHub Pages site.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# One burst at a time, so two bursts don't blur together in the data.
+concurrency:
+  group: generate-traffic
+  cancel-in-progress: false
+
+jobs:
+  traffic:
+    name: Visit the site
+    # After a deploy: only a successful one on main, and not when TRAFFIC_AFTER_DEPLOY is "off".
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      vars.TRAFFIC_AFTER_DEPLOY != 'off')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The Playwright version here must match traffic/package.json (and traffic/Dockerfile).
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work out what to send
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_VISITS: ${{ inputs.visits }}
+          INPUT_SITE_URL: ${{ inputs.site_url }}
+          AFTER_DEPLOY_MODE: ${{ vars.TRAFFIC_AFTER_DEPLOY }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            mode="$INPUT_MODE"; visits="$INPUT_VISITS"; site="$INPUT_SITE_URL"
+          else
+            mode="${AFTER_DEPLOY_MODE:-good}"; visits=15; site=""
+          fi
+          if [[ "$mode" != "good" && "$mode" != "poor" ]]; then
+            echo "::error::The mode must be good or poor (TRAFFIC_AFTER_DEPLOY may also be off). Got: $mode"; exit 1
+          fi
+          if [[ ! "$visits" =~ ^[0-9]+$ ]] || (( visits < 1 || visits > 100 )); then
+            echo "::error::visits must be a number from 1 to 100. Got: $visits"; exit 1
+          fi
+          if [[ -z "$site" ]]; then
+            # GitHub Pages lowercases the owner but keeps the repository name as it is.
+            site="https://$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/${REPO#*/}"
+          fi
+          if [[ ! "$site" =~ ^https://[A-Za-z0-9._~:/-]+$ ]]; then
+            echo "::error::site_url must be an https URL. Got: $site"; exit 1
+          fi
+          {
+            echo "mode=$mode"
+            echo "visits=$visits"
+            echo "site=${site%/}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the site
+        env:
+          EVENT: ${{ github.event_name }}
+          SITE: ${{ steps.plan.outputs.site }}
+        run: |
+          for i in $(seq 1 24); do
+            if curl -fsS -o /dev/null "$SITE/nr-config.js"; then break; fi
+            echo "Waiting for $SITE ($i of 24)"; sleep 5
+          done
+          curl -fsS -o /dev/null "$SITE/nr-config.js" || { echo "::error::$SITE did not answer. Is GitHub Pages published?"; exit 1; }
+          # Right after a deploy, give the CDN a moment to serve the new files.
+          if [[ "$EVENT" == "workflow_run" ]]; then sleep 20; fi
+
+      - name: Install
+        working-directory: traffic
+        run: npm ci --no-audit --no-fund
+
+      - name: Send visits
+        working-directory: traffic
+        env:
+          SITE_URL: ${{ steps.plan.outputs.site }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          VISITS: ${{ steps.plan.outputs.visits }}
+        run: node deploy-traffic.js
+
+      - name: Summary
+        env:
+          SITE: ${{ steps.plan.outputs.site }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          VISITS: ${{ steps.plan.outputs.visits }}
+        run: |
+          {
+            echo "Sent $VISITS $MODE visits to $SITE."
+            echo
+            echo "Page views take a minute or two to appear in New Relic."
+          } >> "$GITHUB_STEP_SUMMARY"

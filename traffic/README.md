@@ -56,3 +56,39 @@ SELECT count(*) FROM PageView WHERE demoCode NOT LIKE 'SIM-%' SINCE 1 day ago
 ```
 
 The Playwright version in `package.json` must match the image in `Dockerfile` (`mcr.microsoft.com/playwright:v1.64.0-noble`); update both together.
+
+## Traffic for your fork (GitHub Actions)
+
+`simulate.js` runs forever on a server. For a fork on GitHub Pages there's a lighter way to get page views: the **Generate traffic** workflow, which runs `deploy-traffic.js` for a few minutes and stops. It needs no secrets, because the site is public.
+
+Each visit is the same short walk: sign in on the home page, open Install, then open the Web Vitals page in the chosen mode. The mode sets how the page behaves:
+
+| Mode | Web Vitals page | Interaction | Roughly what New Relic records |
+| --- | --- | --- | --- |
+| `good` | `?lcp=good&cls=good` | the fast button (20 ms of work) | CLS near 0, INP about 50 ms |
+| `poor` | `?lcp=poor&cls=poor` | the 800 ms button | CLS about 0.25, INP about 0.8 s |
+
+Those numbers come from test runs with real Chrome. The visits are tagged with `lcpMode` and `clsMode`, so you can compare the two in New Relic:
+
+```sql
+SELECT percentile(cumulativeLayoutShift, 75) AS cls, percentile(interactionToNextPaint, 75) AS inp
+FROM PageViewTiming WHERE demoCode LIKE 'SIM-%' FACET lcpMode, clsMode SINCE 1 hour ago
+```
+
+### When it runs
+
+- **After every Pages deploy**, a burst of 15 visits, in the mode set by the `TRAFFIC_AFTER_DEPLOY` repository variable: `good` (the default), `poor`, or `off`. Set it to `poor` before a deploy to simulate a bad one.
+- **By hand**: **Actions > Generate traffic > Run workflow**, with a mode and 1 to 100 visits. To compare before and after a change, run it with `good` first, to give New Relic a baseline, then deploy.
+
+A burst takes a few minutes. Its data lands in New Relic a minute or two after that.
+
+The site is your GitHub Pages address, worked out from the repository. If you use a custom domain, give the **site_url** input when you run it by hand.
+
+### Try it on your own machine
+
+```bash
+cd traffic && npm ci
+SITE_URL=https://you.github.io/BrowserAgentPlayground MODE=poor VISITS=3 BROWSER_CHANNEL=chrome node deploy-traffic.js
+```
+
+`BROWSER_CHANNEL=chrome` uses the Chrome you already have. Without it, the script needs Playwright's Chromium (`npx playwright install chromium`). `CONCURRENCY` (default 3) sets how many visits run at once.
