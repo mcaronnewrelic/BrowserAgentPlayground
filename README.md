@@ -91,7 +91,7 @@ There's also a standalone **bonus exercise**, `noisy-neighbor.html`, that isn't 
 | `data/`, `images/`, `favicons/` | Static files the pages use |
 | [`backend/`](backend/README.md) | The Node server: serves the pages, the tracing API and the `/ws` WebSocket, with the APM agent. Also all the tests. |
 | `Dockerfile`, `compose.yaml` | The server's image, and the three containers browser.nru.to runs |
-| [`docs/`](docs/) | Running the server in Docker, and deploying browser.nru.to. Neither is needed for GitHub Pages. |
+| [`docs/`](docs/) | Dashboards and New Relic setup, running the server in Docker, and deploying browser.nru.to. None of it is needed for GitHub Pages. |
 | [`traffic/`](traffic/README.md) | Simulated visitors in real browsers |
 | [`newrelic/`](newrelic/README.md) | Scripts that create the dashboards, synthetic checks, alerts, service levels and workload in New Relic |
 | [`account-cleanup/`](account-cleanup/README.md) | Not part of the site: deletes what the shared demo@ login leaves behind in the enablement accounts. Self-contained, to move to its own repository. |
@@ -165,7 +165,7 @@ Install explains timing ("why does it take a minute?") and which feature writes 
 1. Copy a demo page such as `events.html`, then change its content, page-specific styles and script.
 2. Add it to `PAGES` in `site.js`, at its place in the path.
 3. Add its card to the matching stage in `index.html`.
-4. Update the learning-path dashboard's funnel to match (see [Dashboards](#dashboards)).
+4. Update the learning-path dashboard's funnel to match (see [Dashboards](docs/new-relic-setup.md#dashboards)).
 
 Keep the page's pure functions between `/*LOGIC-START*/` and `/*LOGIC-END*/`. `backend/page-logic.test.js` loads them from the page and checks every `build…Nrql` function automatically.
 
@@ -190,60 +190,9 @@ The home page asks for a name and a session code. The name is required, and beco
 
 Every event the agent sends carries them as `demoUser` and `demoCode`.
 
-## Knowledge checks and dashboards
+## Go deeper in New Relic
 
-### Knowledge check answers
-
-Every pick in a **Check yourself** question is recorded with `newrelic.recordCustomEvent()` as a `DemoQuizAnswer` event (in `site.js`). Only the option picked is recorded, never free text. Each event carries:
-
-- `questionId`, `question` and `answer`;
-- `outcome`: `correct` or `incorrect`;
-- `attempt`: 1 for a first try (a wrong pick can be retried);
-- `demoPage`, plus the usual `demoCode` and `demoUser`.
-
-Question IDs (`data-qid`) are meant to stay the same when a question is reworded, so its history carries over. For example, first-try accuracy by question:
-
-```sql
-SELECT percentage(count(*), WHERE outcome = 'correct') FROM DemoQuizAnswer WHERE attempt = 1 FACET question SINCE 1 week ago
-```
-
-### Dashboards
-
-`newrelic/dashboards/` holds two dashboards. `newrelic/dashboards.sh` creates them if they're missing (see below), or you can import one by hand under **Dashboards → Import dashboard**.
-
-- **Knowledge Checks** (`knowledge-checks.json`): first-try accuracy overall, by page and by question (hardest first), the most-picked wrong answers, and the tries needed to get each question right.
-- **Learning Path** (`learning-path.json`): how visitors move through the path. It shows a funnel of sessions reaching each of the six stages in order, page views by page, and the last page each session viewed (where people drop off). When you add or move a page in `PAGES`, update the funnel's stage conditions to match.
-
-The learning-path queries filter on the browser app (`appId = 1117825756`) and leave out the synthetic checks' visits (`demoUser = 'Synthetic check'`).
-
-Simulated visitors have session codes starting `SIM-`. To leave them out of your own queries too, add `WHERE demoCode NOT LIKE 'SIM-%'`.
-
-### Reporting to another account
-
-The repository is set up for account `6932347`. To report somewhere else, change:
-
-- the five `NR_*` repository variables, for the pages on GitHub Pages ([how](#fork-it-and-publish-your-own-copy)), or `nr-config.js` for a local static server;
-- the license key, for the Docker image (data goes to the key's account);
-- `accountIds` in the dashboard JSON (or set `NEW_RELIC_ACCOUNT_ID` when running `dashboards.sh`), and the learning-path dashboard's `appId`;
-- the entity GUIDs and account ID the setup scripts and change tracking use (see [newrelic/README.md](newrelic/README.md)).
-
-## New Relic setup: dashboards, synthetic checks, alerts, service levels and workload
-
-The scripts in `newrelic/` create, through the NerdGraph API:
-
-- the two dashboards;
-- three hourly synthetic checks on browser.nru.to: availability, the backend's health, and an end-to-end journey with a load-time budget;
-- an email alert when any check fails;
-- four service levels: latency and success for the APM app, and latency (LCP) and availability (AJAX) for the browser app;
-- the **Agent Playground** workload, which groups the browser app, APM app, monitors, dashboards, service levels and the EC2 host.
-
-They create only what is missing, so they're safe to run any time. To restore something changed by hand, delete it in New Relic and run them again. Run them from the **New Relic setup** workflow on the Actions tab, or from your own shell:
-
-```bash
-NEW_RELIC_API_KEY=NRAK-... bash newrelic/setup.sh
-```
-
-The workflow also runs by itself when anything in `newrelic/` changes on `main`. See [newrelic/README.md](newrelic/README.md) for each script and its settings.
+The pages record your quiz answers as events, and the repository includes dashboards for them and scripts that create dashboards, synthetic checks, alerts, service levels and a workload in your own account. See [docs/new-relic-setup.md](docs/new-relic-setup.md).
 
 ## Change tracking
 
