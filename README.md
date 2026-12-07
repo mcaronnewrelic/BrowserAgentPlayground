@@ -6,6 +6,41 @@ The pages need the Pro+SPA agent, the full version of the browser agent.
 
 **Try it:** [GitHub Pages](https://newrelicuniversity.github.io/BrowserAgentPlayground/) or [browser.nru.to](https://browser.nru.to/).
 
+## Fork it and publish your own copy
+
+This gets your own copy of the site on GitHub Pages, reporting to your own New Relic account. It takes a few minutes.
+
+1. **Create a browser app in New Relic.** Use **Add data**, then **Browser monitoring**, and set up a new app. Then open **Browser > your app > Application settings > Copy/paste JavaScript snippet**. Keep that page open: it has five values you need in step 4.
+2. **Fork this repository** on GitHub. On your fork's **Actions** tab, click **I understand my workflows, go ahead and enable them**.
+3. **Publish with GitHub Actions.** In your fork, open **Settings > Pages > Build and deployment** and set **Source** to **GitHub Actions**.
+4. **Add five repository variables.** Open **Settings > Secrets and variables > Actions**, select the **Variables** tab, and create these with **New repository variable**. The values come from the snippet's `loader_config`:
+
+   | Variable | Value from the snippet |
+   | --- | --- |
+   | `NR_ACCOUNT_ID` | `accountID` |
+   | `NR_TRUST_KEY` | `trustKey` |
+   | `NR_AGENT_ID` | `agentID` |
+   | `NR_APPLICATION_ID` | `applicationID` |
+   | `NR_LICENSE_KEY` | `licenseKey` (starts with `NRJS-`) |
+
+   With the GitHub CLI, one at a time: `gh variable set NR_ACCOUNT_ID --body 1234567`.
+
+5. **Deploy.** Open the **Actions** tab, choose **Deploy site to Pages**, and click **Run workflow**. A change to a file under `.github/` doesn't start a deploy by itself. When it finishes, open `https://<your-github-user>.github.io/<repository-name>/`.
+6. **Check it.** Open `/nr-config.js` on your site and confirm it shows your values, then browse a few pages. Data takes a minute or so to appear in New Relic. The Install page explains why.
+
+These are variables, not secrets, because the browser agent's values are in every page's source. Never put an API key in them. If a variable is missing, the deploy fails with an error that names it, so your site never reports to someone else's account by accident. The deploy writes `nr-config.js` for the published site. The copy in the repository is unchanged and is only used when you preview the pages locally.
+
+**Optional: record each deploy in New Relic.** The **Change tracking** workflow sends a change tracking marker each time Pages publishes `main`. Add two repository secrets, on the **Secrets** tab next to Variables:
+
+- `NEW_RELIC_API_KEY`: a User key (`NRAK-...`).
+- `NEW_RELIC_DEPLOYMENT_ENTITY_GUID`: your browser app's entity GUID, so the markers appear on the browser app itself. It's on the app's page in New Relic. You can also build it from the snippet's values: it's the base64 of `<accountID>|BROWSER|APPLICATION|<applicationID>`, with `+` and `/` swapped for `-` and `_` and any `=` removed:
+
+  ```bash
+  printf '%s' "1234567|BROWSER|APPLICATION|987654321" | base64 | tr '+/' '-_' | tr -d '='
+  ```
+
+See [Change tracking](#change-tracking) for what it sends.
+
 ## Where it runs
 
 The same HTML files are served in two places:
@@ -13,9 +48,9 @@ The same HTML files are served in two places:
 | | GitHub Pages | browser.nru.to |
 | --- | --- | --- |
 | Serves | The static files, published from `main` | The Node server in [`backend/`](backend/README.md), on an EC2 host behind Caddy |
-| Browser agent | The snippet in `nr-config.js`, `nr-init.js` and `nr-agent.js` | Injected by the server's APM agent |
+| Browser agent | The snippet in `nr-config.js`, `nr-init.js` and `nr-agent.js`. The deploy writes `nr-config.js` from repository variables ([set them up](#fork-it-and-publish-your-own-copy)) | Injected by the server's APM agent |
 | Backend for Tracing and WebSockets | browser.nru.to, across origins | The same server |
-| Deployed by | Pushing site files to `main` (the `Deploy site to Pages` workflow; pushes that touch only `backend/`, `newrelic/`, `exercises/`, docs and the like are skipped) | `git pull` and `docker compose up` on the server ([how](#deploy-to-browsernruto-ec2)) |
+| Deployed by | Pushing site files to `main` (the `Deploy site to Pages` workflow; pushes that touch only `backend/`, `newrelic/`, `exercises/`, docs and the like are skipped) | `git pull` and `docker compose up` on the server, by the team that owns the demo account ([how](docs/deploy-ec2.md)) |
 
 Both report to the same browser app, which is linked to the server's APM app.
 
@@ -56,6 +91,7 @@ There's also a standalone **bonus exercise**, `noisy-neighbor.html`, that isn't 
 | `data/`, `images/`, `favicons/` | Static files the pages use |
 | [`backend/`](backend/README.md) | The Node server: serves the pages, the tracing API and the `/ws` WebSocket, with the APM agent. Also all the tests. |
 | `Dockerfile`, `compose.yaml` | The server's image, and the three containers browser.nru.to runs |
+| [`docs/`](docs/) | Running the server in Docker, and deploying browser.nru.to. Neither is needed for GitHub Pages. |
 | [`traffic/`](traffic/README.md) | Simulated visitors in real browsers |
 | [`newrelic/`](newrelic/README.md) | Scripts that create the dashboards, synthetic checks, alerts, service levels and workload in New Relic |
 | [`account-cleanup/`](account-cleanup/README.md) | Not part of the site: deletes what the shared demo@ login leaves behind in the enablement accounts. Self-contained, to move to its own repository. |
@@ -79,52 +115,7 @@ If nothing reaches New Relic, check that your network or an ad blocker isn't blo
 
 ### Run the server in Docker
 
-To run the pages and the API together, as browser.nru.to does:
-
-```bash
-NEW_RELIC_LICENSE_KEY=your_ingest_key docker compose up -d --build app
-```
-
-Then open `http://localhost:3000`. The pages and API share one origin, so there is no CORS to set up. The APM agent injects the browser agent, so `nr-config.js` and `nr-agent.js` aren't used, and the data goes to the account that owns the license key. The container won't start without `NEW_RELIC_LICENSE_KEY`. You can put it in a `.env` file next to `compose.yaml` instead (git ignores it).
-
-The `app` at the end starts only the site. A plain `docker compose up` also starts the other two containers in `compose.yaml`, which are meant for the server:
-
-- `newrelic-infra`: the New Relic infrastructure agent. It runs privileged with access to the whole host, and reports it as `browser.nru.to` (set `INFRA_DISPLAY_NAME` to change that) with the tag `project=agent-playground`, which is how the Agent Playground workload finds it.
-- `traffic`: simulated visitors. By default they visit the public site, not your local one. See [traffic/README.md](traffic/README.md).
-
-#### Process reporting
-
-The infrastructure agent's `NRIA_INCLUDE_MATCHING_METRICS` allowlist in [compose.yaml](compose.yaml) reports `ProcessSample` only for `node`, `noisy-neighbor`, `caddy`, `dockerd`, `containerd` and `newrelic-infra`. These retain the demo application, the noisy-neighbor culprit and supporting services. The exercise uses `--keep-name` so its stress workers also match `noisy-neighbor`.
-
-Browser workers (including headless Chrome, Firefox and WebKit), `sleep`, shells and other processes are not reported individually. Their resource use still contributes to host and container metrics. The filter matches process names, not container names, so both the app and simulator's Node.js coordinator are retained as `node`. This intentionally trades visibility into other processes for a cleaner investigation.
-
-After pulling the change, recreate only the infrastructure agent (no image rebuild needed):
-
-```bash
-sudo docker compose up -d --no-deps newrelic-infra
-sudo docker compose logs --tail=50 newrelic-infra
-```
-
-Allow a few collection cycles, then check newly reported process names in New Relic:
-
-```sql
-SELECT count(*) FROM ProcessSample
-WHERE entityName = 'browser.nru.to'
-FACET commandName SINCE 5 minutes ago LIMIT MAX
-```
-
-Replace the host name if you changed `INFRA_DISPLAY_NAME`. Historical samples remain until retention expires, so the query window must fall entirely after the restart. `noisy-neighbor` appears only while the exercise runs. To restore reporting of all processes, remove `NRIA_INCLUDE_MATCHING_METRICS` and recreate the agent again.
-
-See New Relic's [agent configuration template](https://github.com/newrelic/infrastructure-agent/blob/1.80.5/assets/examples/infrastructure/newrelic-infra-template.yml.example) for the `include_matching_metrics` syntax.
-
-Without Compose:
-
-```bash
-docker build -t browser-agent-playground .
-docker run -p 3000:3000 -e NEW_RELIC_LICENSE_KEY=your_ingest_key browser-agent-playground
-```
-
-To run the server without Docker, see [backend/README.md](backend/README.md).
+Only needed if you want your own server for the Tracing and WebSockets pages. They use the hosted one at browser.nru.to otherwise. See [docs/run-with-docker.md](docs/run-with-docker.md).
 
 ### Tests
 
@@ -133,127 +124,6 @@ cd backend && npm test
 ```
 
 This needs Node 24 and no install. It tests the server, the WebSocket endpoint, the name and session code, and every page's logic, including the NRQL each page builds. On GitHub, the **Checks** workflow runs the same tests on every push and pull request, and also lints the workflows (actionlint) and shell scripts (shellcheck).
-
-## Deploy to browser.nru.to (EC2)
-
-browser.nru.to is an EC2 server running this repository's `compose.yaml`, with [Caddy](https://caddyserver.com/) on the host in front of it. Caddy gets the HTTPS certificate and forwards requests to the `app` container. Port 3000 is published only on `127.0.0.1`, so the app can't be reached directly from the internet. Everything goes through Caddy.
-
-```text
-visitor ──HTTPS 443──> Caddy (host) ──> 127.0.0.1:3000 ──> app container
-```
-
-### One-time setup
-
-1. **Security group.** Allow inbound 80 and 443 from anywhere (Caddy needs 80 to get and renew its certificate), and 22 only from your own IP. Don't open 3000.
-2. **Install** Docker with the Compose plugin, git and Caddy. Install Compose for all users, not just yours, because the commands below run with `sudo`: `sudo docker compose version` should print a version. The server runs Ubuntu, where Compose is its own package:
-
-   ```bash
-   sudo apt install docker.io docker-compose-v2 git caddy
-   ```
-
-   If Docker came from Docker's own apt repository (`docker-ce`), the Compose package is `docker-compose-plugin` instead. Don't use the Docker snap: it can't read the settings file in `/etc` or give the infrastructure agent the host access it needs. Don't use the old `docker-compose` package either: it's Compose v1 and doesn't add the `docker compose` command.
-
-3. **Clone the repository:**
-
-   ```bash
-   git clone https://github.com/NewRelicUniversity/BrowserAgentPlayground.git
-   cd BrowserAgentPlayground
-   ```
-
-4. **Create the settings file** outside the repository, readable only by root, and link it as the `.env` file Compose reads. Git and Docker both ignore `.env`, so the key is never committed or copied into an image.
-
-   ```bash
-   sudo install -m 600 /dev/null /etc/browser-agent-playground.env
-   sudo nano /etc/browser-agent-playground.env      # NEW_RELIC_LICENSE_KEY=your_ingest_key
-   sudo ln -s /etc/browser-agent-playground.env .env
-   ```
-
-   Write one `KEY=value` per line, without quotes. Compose uses only the variables `compose.yaml` names:
-
-   - `NEW_RELIC_LICENSE_KEY` (required)
-   - `NEW_RELIC_APP_NAME`: browser.nru.to uses `Browser Agent Playground`. Keep it the same, because a new name makes New Relic start a separate APM app (and browser app), and the change tracking secret and workload point at the existing one.
-   - `ALLOWED_ORIGINS`
-   - `INFRA_DISPLAY_NAME`
-   - the `TRAFFIC_*` settings in [traffic/README.md](traffic/README.md)
-
-   If you skip the link, add `--env-file /etc/browser-agent-playground.env` to every `docker compose up`, `down` and `run`.
-
-5. **Configure Caddy.** Put this in `/etc/caddy/Caddyfile`:
-
-   ```caddyfile
-   browser.nru.to {
-       reverse_proxy 127.0.0.1:3000
-   }
-   ```
-
-   That's the whole configuration. Caddy gets and renews the Let's Encrypt certificate for the name by itself, as long as the DNS record already points at the server. It also redirects HTTP to HTTPS, passes WebSocket upgrades for `/ws` through, and sends `X-Forwarded-For` and `X-Forwarded-Proto`. Use `127.0.0.1` rather than the server's IP, because that's the only address the app listens on. Check and apply it:
-
-   ```bash
-   caddy validate --config /etc/caddy/Caddyfile
-   sudo systemctl reload caddy
-   ```
-
-6. **Start everything:**
-
-   ```bash
-   sudo docker compose up -d --build
-   ```
-
-   Containers restart by themselves after a crash or a reboot (`restart: unless-stopped`), as long as Docker starts at boot (`sudo systemctl enable docker`).
-
-### Deploy an update
-
-From the repository folder on the server:
-
-```bash
-git pull
-sudo docker compose up -d --build
-```
-
-There's no need to stop anything or clone again. Compose rebuilds the images and replaces only the containers whose image or settings changed; the others keep running. If `git pull` refuses because of local changes on the server, discard them with `git fetch && git reset --hard origin/main`.
-
-Then check it:
-
-```bash
-sudo docker compose ps                            # all three running
-curl -s https://browser.nru.to/api/health         # "ok":true, "apm":true, "websocket":true
-sudo docker compose logs --tail 20 traffic        # visits completing several pages
-```
-
-Finally, record the deploy in New Relic with the commit you deployed (see [Change tracking](#change-tracking)):
-
-```bash
-gh workflow run change-tracking.yml -f event=server-deploy -f version=$(git rev-parse --short HEAD)
-```
-
-Every build leaves the previous images behind, and the traffic image alone is about 2 GB, so clean up now and then. These remove only images and build cache that no container uses:
-
-```bash
-sudo docker system df                                      # what is using the space
-sudo docker image prune -a -f && sudo docker builder prune -a -f
-```
-
-A 20 GB disk leaves room for a rebuild next to the running images. EC2's default of 8 GB fills up quickly.
-
-### Roll back
-
-Check out the last good commit and rebuild:
-
-```bash
-git log --oneline -5
-git checkout <commit>
-sudo docker compose up -d --build
-```
-
-To go forward again later, run `git switch main` and `git pull`, then rebuild.
-
-### Troubleshooting
-
-- **`unknown flag: --env-file` (or `unknown shorthand flag: 'd'`):** Docker can't find the Compose plugin, so `compose` isn't a command it knows. Check `sudo docker compose version`, then install `docker-compose-v2` (or `docker-compose-plugin` with `docker-ce`) as in step 2. If it works without `sudo` but not with it, Compose is installed only for your user (in `~/.docker/cli-plugins`).
-- **`no space left on device`:** clean up old images and build cache as in [Deploy an update](#deploy-an-update), then build again. Check with `df -h /`. If it's still nearly full, grow the EBS volume.
-- **502 from Caddy:** the app isn't answering on `127.0.0.1:3000`. Check `sudo docker compose ps` and `sudo docker compose logs app`. A missing license key stops it with "Set NEW_RELIC_LICENSE_KEY…".
-- **Certificate errors:** run `sudo journalctl -u caddy --since "1 hour ago"`. Usually the DNS record doesn't point at the server yet, or port 80 is closed.
-- **Is 3000 private?** `sudo ss -tlnp | grep 3000` should show `127.0.0.1:3000`. From another machine, `curl -m 5 http://<server IP>:3000/` should fail.
 
 ## How the pages are built
 
@@ -303,7 +173,7 @@ Keep the page's pure functions between `/*LOGIC-START*/` and `/*LOGIC-END*/`. `b
 
 All pages share one snippet, split into three files so you edit it in one place:
 
-- `nr-config.js`: the account and app (`loader_config` and `info`).
+- `nr-config.js`: the account and app (`loader_config` and `info`). On GitHub Pages the deploy writes this file from the `NR_*` repository variables, so the copy in the repository only applies to a local preview.
 - `nr-init.js`: the demo's agent settings (session replay, distributed tracing, privacy, marks and measures).
 - `nr-agent.js`: the agent loader. Replace it when you copy a newer snippet.
 
@@ -352,7 +222,7 @@ Simulated visitors have session codes starting `SIM-`. To leave them out of your
 
 The repository is set up for account `6932347`. To report somewhere else, change:
 
-- `nr-config.js`, for the pages on GitHub Pages or a local static server;
+- the five `NR_*` repository variables, for the pages on GitHub Pages ([how](#fork-it-and-publish-your-own-copy)), or `nr-config.js` for a local static server;
 - the license key, for the Docker image (data goes to the key's account);
 - `accountIds` in the dashboard JSON (or set `NEW_RELIC_ACCOUNT_ID` when running `dashboards.sh`), and the learning-path dashboard's `appId`;
 - the entity GUIDs and account ID the setup scripts and change tracking use (see [newrelic/README.md](newrelic/README.md)).
@@ -377,17 +247,17 @@ The workflow also runs by itself when anything in `newrelic/` changes on `main`.
 
 ## Change tracking
 
-`.github/workflows/change-tracking.yml` sends New Relic [change tracking events](https://docs.newrelic.com/docs/change-tracking/overview/) to the APM app behind browser.nru.to. The browser app is related to that APM app, so it shows them as related changes.
+`.github/workflows/change-tracking.yml` sends New Relic [change tracking markers](https://docs.newrelic.com/docs/change-tracking/overview/) to the entity whose GUID is in `NEW_RELIC_DEPLOYMENT_ENTITY_GUID`. For the demo account that is the APM app behind browser.nru.to, and the browser app shows them as related changes. On a fork, use your browser app's GUID so the markers are on the browser app itself.
 
 - **Deployment** events every time GitHub Pages publishes `main`. The version is the short commit SHA, with the commit message and a link to the commit.
 - **One demo event a day**, sent around 9 AM Pacific (GitHub may start it hours late). It rotates by weekday through Feature Flag, Business Event, Operational and Deployment, so every kind of marker appears. The rotation lives in `.github/scripts/daily-change-event.sh`, tested by `bash .github/scripts/daily-change-event.test.sh`.
 - **Run workflow** on the Actions tab sends today's daily event immediately.
-- **A server deploy marker, by hand.** GitHub Pages publishing doesn't change the server, so after you [deploy to browser.nru.to](#deploy-an-update), run the workflow with **event** set to `server-deploy`: `gh workflow run change-tracking.yml -f event=server-deploy -f version=<commit>`. Without a version, it uses the current commit.
+- **A server deploy marker, by hand.** GitHub Pages publishing doesn't change the server, so after you [deploy to browser.nru.to](docs/deploy-ec2.md#deploy-an-update), run the workflow with **event** set to `server-deploy`: `gh workflow run change-tracking.yml -f event=server-deploy -f version=<commit>`. Without a version, it uses the current commit.
 
 The workflow uses two repository secrets:
 
 - `NEW_RELIC_API_KEY`: a User key (`NRAK-...`).
-- `NEW_RELIC_DEPLOYMENT_ENTITY_GUID`: the APM app's entity GUID.
+- `NEW_RELIC_DEPLOYMENT_ENTITY_GUID`: the entity GUID to attach markers to (the APM app's for the demo account, your browser app's on a fork).
 
 To see the events, open the APM app (or the browser app's related changes) in New Relic, and look for the markers on its charts or in the **Change tracking** view. Or run:
 
