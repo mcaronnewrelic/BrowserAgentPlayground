@@ -71,7 +71,8 @@ Each visit is the same short walk: sign in on the home page, open Install, then 
 Those numbers come from test runs with real Chrome in a 1440 by 900 window. **The window size matters for LCP.** The Web Vitals page puts about 700 px of banners above its hero image, and Chrome only counts the part of an element that is on screen. In a short window (Playwright's default is 1280 by 720) the hero is almost entirely below the fold, so a slow hero is not counted and poor mode records the same LCP as good. `deploy-traffic.js` therefore uses a 1440 by 900 window.
 
 ```sql
-SELECT percentile(cumulativeLayoutShift, 75) AS cls, percentile(interactionToNextPaint, 75) AS inp
+SELECT percentile(largestContentfulPaint, 75) AS lcp, percentile(cumulativeLayoutShift, 75) AS cls,
+  percentile(interactionToNextPaint, 75) AS inp
 FROM PageViewTiming WHERE demoCode LIKE 'SIM-%' FACET lcpMode, clsMode SINCE 1 hour ago
 ```
 
