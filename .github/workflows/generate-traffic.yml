@@ -33,6 +33,12 @@ on:
 permissions:
   contents: read
 
+# A container job runs steps with plain sh, which can't run the [[ ]] and (( )) below. In a
+# test, sh quietly treated every one of those checks as false and passed an empty site along.
+defaults:
+  run:
+    shell: bash
+
 # One burst at a time, so two bursts don't blur together in the data.
 concurrency:
   group: generate-traffic
