@@ -15,6 +15,11 @@ const CONCURRENCY = Math.min(6, Math.max(1, Number(process.env.CONCURRENCY) || 3
 // "chrome" runs an installed Chrome instead of Playwright's Chromium, for trying this on a laptop.
 const CHANNEL = process.env.BROWSER_CHANNEL || undefined;
 
+// A laptop-sized window. The Web Vitals page puts about 700 px of banners above its hero image, and
+// Chrome only counts the part of an element that is on screen. In Playwright's default 1280 x 720 window
+// the hero is almost entirely below the fold, so it never counts toward LCP and a slow hero goes unseen.
+const VIEWPORT = { width: 1440, height: 900 };
+
 // INP comes from the interaction, not the URL: 20 ms of work is good, 800 ms of blocking work is poor.
 const INTERACTION = { good: '#inp-fast', poor: '#inp-recalc' }[MODE];
 
@@ -29,7 +34,7 @@ const sessionCode = () => 'SIM-' + Array.from({ length: 4 }, () => pick('ABCDEFG
 async function visit(browser, n) {
   const name = pick(NAMES);
   const code = sessionCode();
-  const context = await browser.newContext({ ...devices['Desktop Chrome'], locale: 'en-US' });
+  const context = await browser.newContext({ ...devices['Desktop Chrome'], viewport: VIEWPORT, locale: 'en-US' });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   try {

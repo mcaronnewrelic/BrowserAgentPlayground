@@ -65,10 +65,10 @@ Each visit is the same short walk: sign in on the home page, open Install, then 
 
 | Mode | Web Vitals page | Interaction | Roughly what New Relic records |
 | --- | --- | --- | --- |
-| `good` | `?lcp=good&cls=good` | the fast button (20 ms of work) | CLS near 0, INP about 50 ms |
-| `poor` | `?lcp=poor&cls=poor` | the 800 ms button | CLS about 0.25, INP about 0.8 s |
+| `good` | `?lcp=good&cls=good` | the fast button (20 ms of work) | LCP about 0.1 s, CLS near 0, INP about 30 ms |
+| `poor` | `?lcp=poor&cls=poor` | the 800 ms button | LCP about 4.9 s, CLS about 0.25, INP about 0.8 s |
 
-Those numbers come from test runs with real Chrome. LCP is not in the table on purpose: the two modes recorded about the same LCP (around 0.1 s), because Chrome never counted the hero image as the largest paint, in either mode. We saw the same on GitHub Pages, a plain static server, the Node server, and the production browser.nru.to. So `poor` shows up in CLS and INP, not in LCP. The visits are tagged with `lcpMode` and `clsMode`, so you can compare the two in New Relic:
+Those numbers come from test runs with real Chrome in a 1440 by 900 window. **The window size matters for LCP.** The Web Vitals page puts about 700 px of banners above its hero image, and Chrome only counts the part of an element that is on screen. In a short window (Playwright's default is 1280 by 720) the hero is almost entirely below the fold, so a slow hero is not counted and poor mode records the same LCP as good. `deploy-traffic.js` therefore uses a 1440 by 900 window.
 
 ```sql
 SELECT percentile(cumulativeLayoutShift, 75) AS cls, percentile(interactionToNextPaint, 75) AS inp
