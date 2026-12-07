@@ -6,6 +6,10 @@
 # Actions. While the source is still "Deploy from a branch", this workflow runs but the old builder also
 # runs, so switch the source when you add this.
 #
+# The New Relic browser values come from repository variables (NR_ACCOUNT_ID, NR_TRUST_KEY, NR_AGENT_ID,
+# NR_APPLICATION_ID, NR_LICENSE_KEY), written into nr-config.js at build time. See the step below.
+# Run it from the Actions tab after setting them: changes under .github/ don't trigger a deploy.
+#
 # change-tracking.yml listens for this workflow by name to send a deployment marker; keep the two in step.
 name: Deploy site to Pages
 
@@ -52,6 +56,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      # Writes nr-config.js for the published site from repository variables, so the account is set in
+      # GitHub settings instead of by editing and committing the file. The file in the repo is not changed.
+      # These are variables, not secrets: the browser values end up in the public site either way.
+      # Fails if one is missing, so a fork never reports to the demo account by accident.
+      - name: Write nr-config.js from repository variables
+        env:
+          NR_ACCOUNT_ID: ${{ vars.NR_ACCOUNT_ID }}
+          NR_TRUST_KEY: ${{ vars.NR_TRUST_KEY }}
+          NR_AGENT_ID: ${{ vars.NR_AGENT_ID }}
+          NR_APPLICATION_ID: ${{ vars.NR_APPLICATION_ID }}
+          NR_LICENSE_KEY: ${{ vars.NR_LICENSE_KEY }}
+        run: |
+          for v in NR_ACCOUNT_ID NR_TRUST_KEY NR_AGENT_ID NR_APPLICATION_ID; do
+            [[ "${!v}" =~ ^[0-9]+$ ]] || { echo "::error::Set the repository variable $v (digits only): Settings > Secrets and variables > Actions > Variables"; exit 1; }
+          done
+          [[ "$NR_LICENSE_KEY" =~ ^[A-Za-z0-9-]+$ ]] || { echo "::error::Set the repository variable NR_LICENSE_KEY: Settings > Secrets and variables > Actions > Variables"; exit 1; }
+          cat > nr-config.js <<EOF
+          ;NREUM.loader_config={accountID:"$NR_ACCOUNT_ID",trustKey:"$NR_TRUST_KEY",agentID:"$NR_AGENT_ID",licenseKey:"$NR_LICENSE_KEY",applicationID:"$NR_APPLICATION_ID"};
+          ;NREUM.info={beacon:"bam.nr-data.net",errorBeacon:"bam.nr-data.net",licenseKey:"$NR_LICENSE_KEY",applicationID:"$NR_APPLICATION_ID",sa:1};
+          EOF
       # Publishes the repository as-is (no Jekyll), the same content the branch build served.
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
